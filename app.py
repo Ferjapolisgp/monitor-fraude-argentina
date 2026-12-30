@@ -169,11 +169,12 @@ class Pedido(BaseHTTPRequestHandler):
             return self.atender(fuentes)
         if not self.local():
             return self.responder(dict(error="No permitido"), 403)
-        f = {"/": "index.html", "/portal.js": "portal.js", "/portal.css": "portal.css", "/analitica.js": "analitica.js"}.get(p)
+        f = {"/": "index.html", "/portal.js": "portal.js", "/portal.css": "portal.css", "/analitica.js": "analitica.js",
+             "/icono.svg": "icono.svg", "/icono-chico.svg": "icono-chico.svg", "/favicon.ico": "icono.ico"}.get(p)
         if not f:
             return self.responder(dict(error="No existe"), 404)
-        tipo = {"html": "text/html", "js": "text/javascript", "css": "text/css"}[f.rsplit(".")[-1]]
-        self.responder(open(os.path.join(WEB, f), "rb").read(), tipo=tipo + "; charset=utf-8")
+        tipo = {"html": "text/html", "js": "text/javascript", "css": "text/css", "svg": "image/svg+xml", "ico": "image/x-icon"}[f.rsplit(".")[-1]]
+        self.responder(open(os.path.join(WEB, f), "rb").read(), tipo=tipo if f.endswith(".ico") else tipo + "; charset=utf-8")
 
     def do_POST(self):
         try:

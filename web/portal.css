@@ -2,7 +2,7 @@
 @media (prefers-color-scheme:dark){:root{color-scheme:dark;--fondo:#121314;--sup:#191919;--t1:#efefef;--t2:#a3a6aa;--linea:#34373b;--s1:#338ced;--s1b:#1d3a5c;--acento:#7db6f5;--bien:#4fc463;--aviso:#e0ac4a}}
 *{box-sizing:border-box}[hidden]{display:none!important}
 body{margin:0;background:var(--fondo);color:var(--t1);font:15px/1.45 "Segoe UI",system-ui,sans-serif}
-h1{font-size:17px;margin:0;font-weight:600}h2{font-size:16px;margin:0;font-weight:600}h3{font-size:14px;margin:22px 0 8px;font-weight:600}p{margin:6px 0}
+h1{font-size:17px;margin:0;font-weight:600;display:flex;align-items:center;gap:10px}h2{font-size:16px;margin:0;font-weight:600}h3{font-size:14px;margin:22px 0 8px;font-weight:600}p{margin:6px 0}
 a{color:var(--acento)}button,select,input,textarea{font:inherit;color:inherit;background:var(--sup);border:1px solid var(--linea);border-radius:6px;padding:6px 10px}
 button{cursor:pointer}button:hover{border-color:var(--t2)}button:disabled{opacity:.55;cursor:default}
 :focus-visible{outline:2px solid var(--s1);outline-offset:2px}
