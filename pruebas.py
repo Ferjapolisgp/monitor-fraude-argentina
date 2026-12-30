@@ -1,0 +1,200 @@
+"""Pruebas de las reglas.  Uso: python pruebas.py"""
+import json
+import sqlite3
+import unittest
+
+import base
+import extraer as ex
+import cruce_uif
+import recolector
+from recolector import mismo_caso
+from seguimiento import hackeos
+
+
+# Entidades ficticias: las pruebas no afirman nada sobre empresas o personas reales
+ex.INSTITUCIONES.update({"Billetera Demo": r"billetera demo", "Banco Demo": r"banco demo"})
+ex.PSP += "|billetera demo"
+
+
+def monto(t, rol="fraude"):
+    return [(m["valor"], m["moneda"]) for m in ex.montos(t, 0) if m["rol"] == rol]
+
+
+class Reglas(unittest.TestCase):
+    def test_separa_multa_de_lavado(self):
+        t = ("Fue condenado al pago de una multa de $191.795.772 por el lavado de activos. "
+             "El condenado canalizó $95.897.886 a través de Mercado Pago.")
+        self.assertEqual(monto(t), [(95897886, "ARS")])
+        self.assertEqual(monto(t, "multa"), [(191795772, "ARS")])
+
+    def test_escalas_y_monedas(self):
+        self.assertEqual(monto("Estafaron por $1.500 millones"), [(1.5e9, "ARS")])
+        self.assertEqual(monto("Blanquearon más de 4,4 millones de dólares"), [(4.4e6, "USD")])
+        self.assertEqual(monto("acusado de estafar más de un millón de pesos"), [(1e6, "ARS")])
+        self.assertEqual(monto("le robaron US$ 46.000"), [(46000, "USD")])
+
+    def test_ignora_cifras_generales(self):
+        self.assertEqual(monto("En 2026, los robos en el mundo cripto superaron los u$s 10.000 millones, más que el año anterior"), [])
+
+    def test_equivalencia_informada(self):
+        t = "El desvío asciende a los 837.166.279,48 pesos (equivalentes a poco más de 64 millones de dólares a la cotización de entonces)"
+        self.assertEqual(monto(t), [(64e6, "USD")])
+
+    def test_descarta_lo_que_no_es_un_caso(self):
+        for t in ("Consejos para evitar estafas con billeteras virtuales", "Alertan sobre nuevas estafas por homebanking",
+                  "Estas son las tres frases que usan los estafadores por celular", "Cartas de lectores: estafa bancaria a jubilados"):
+            self.assertIsNone(ex.clasificar(t, "", dominio="x.com.ar")[0])
+        self.assertIsNone(ex.clasificar("Hackeo a un banco de México", "", dominio="infobae.com")[0])
+
+    def test_sobreseimiento(self):
+        self.assertTrue(ex.sobreseimiento("Causa Demo: sobreseyeron a los acusados"))
+        self.assertTrue(ex.sobreseimiento("Casación confirmó el sobreseimiento del empresario"))
+        self.assertIs(ex.sobreseimiento("Anularon el sobreseimiento de un sindicalista"), False)
+        self.assertIsNone(ex.sobreseimiento("La defensa pidió el sobreseimiento"))
+        self.assertIsNone(ex.sobreseimiento("Rechazaron el pedido de sobreseimiento"))
+        self.assertIsNone(ex.sobreseimiento("Procesaron al empresario"))
+
+    def test_hackeo_a_una_persona_es_estafa(self):
+        self.assertEqual(ex.clasificar("Doble estafa a un comerciante: le hackearon las cuentas bancarias y pidieron un crédito", "", dominio="x.com.ar")[0], "fraude")
+
+    def test_clasifica(self):
+        self.assertEqual(ex.clasificar("Hackearon a Billetera Demo: la billetera cripto frenó retiros", "", dominio="lavoz.com.ar")[:2], ("hackeo", "psp"))
+
+    def test_funcionarios_no_unen_casos(self):
+        _, n = ex.nombres("Condena", "Lo pidió el fiscal general Mario Ejemplo contra Lucas Prueba.")
+        self.assertNotIn("mario ejemplo", n)
+        self.assertIn("lucas prueba", n)
+
+
+def nota(titulo, texto, fecha, tipo):
+    t, x = ex.nombres(titulo, titulo + ". " + texto)
+    d = dict(titulo=titulo, resumen="", fecha=fecha, tipo=tipo, inst=ex.instituciones(titulo + " " + texto),
+             ms=[(m["valor"], m["moneda"], m["rol"], n) for n, s in enumerate((titulo, texto)) for m in ex.montos(s, n * 2)])
+    guardado = dict(d, instituciones=json.dumps(d["inst"]), nom_titulo=json.dumps(sorted(t)), nom_texto=json.dumps(sorted(x)))
+    return dict(d, nom_titulo=t, nom_texto=x), guardado
+
+
+class Agrupacion(unittest.TestCase):
+    def une(self, a, b):
+        return mismo_caso(nota(*a)[0], nota(*b)[1]) > 0
+
+    def test_misma_estafa_distinto_titular(self):
+        self.assertTrue(self.une(("Estafas con IA por más de $600 millones: allanamientos en Córdoba", "", "2026-12-22", "fraude"),
+                                 ("Investigan estafas con SIM swapping por más de $600 millones", "", "2026-12-23", "fraude")))
+
+    def test_hackeo_sin_nombre_en_el_titulo(self):
+        self.assertTrue(self.une(("Posible hackeo a una billetera cripto argentina", "Billetera Demo frenó los retiros.", "2026-12-29", "hackeo"),
+                                 ("Billetera Demo sufrió un ciberataque", "", "2026-12-30", "hackeo")))
+
+    def test_causa_que_reaparece_un_ano_despues(self):
+        self.assertTrue(self.une(("Procesan a 13 personas vinculadas al Grupo Ejemplo por lavado de activos", "Operaron 120 millones de pesos en transferencias.", "2025-09-05", "lavado"),
+                                 ("Piden juicio oral a 13 imputados vinculados al Grupo Ejemplo por lavado de activos", "Movilizó 120 millones de pesos en billeteras.", "2026-09-24", "lavado")))
+
+    def test_mencion_de_paso_no_une(self):
+        self.assertFalse(self.une(("Imputaron a Carlos Demoruiz por lavado de dinero", "Declaró ante el juez.", "2026-06-01", "lavado"),
+                                  ("Allanan una financiera de Rosario por maniobras con cheques", "El abogado también asistió a Carlos Demoruiz.", "2026-07-01", "lavado")))
+        self.assertTrue(self.une(("Imputaron a Carlos Demoruiz por lavado de dinero", "Carlos Demoruiz declaró.", "2026-06-01", "lavado"),
+                                 ("Procesaron a Carlos Demoruiz por lavado de dinero", "Carlos Demoruiz apeló.", "2026-08-01", "lavado")))
+
+    def test_no_une_causas_parecidas(self):
+        self.assertFalse(self.une(("Salta: imputaron por lavado de activos al líder de una asociación ilícita y dictaron prisión preventiva", "", "2026-10-09", "lavado"),
+                                  ("Resistencia: condenaron por asociación ilícita y lavado de activos a los jefes de una organización", "", "2026-09-08", "lavado")))
+
+
+class HackeoAEstafa(unittest.TestCase):
+    def setUp(self):
+        self.c = sqlite3.connect(":memory:")
+        self.c.row_factory = sqlite3.Row
+        self.c.executescript(base.ESQUEMA)
+        self.alta("Billetera Demo sufrió un hackeo", "2026-03-01", "hackeo")
+
+    def alta(self, titulo, fecha, tipo, texto="", estado="pendiente"):
+        e = self.c.execute("INSERT INTO eventos(titulo,fecha,ultima,tipo,estado) VALUES(?,?,?,?,?)", (titulo, fecha, fecha, tipo, estado)).lastrowid
+        self.c.execute("INSERT INTO documentos(evento_id,url,titulo,fecha,resumen,instituciones) VALUES(?,?,?,?,'',?)",
+                       (e, f"u{e}", titulo, fecha, json.dumps(ex.instituciones(titulo + " " + texto))))
+
+    def casos(self):
+        return [(x["dias"], x["directa"]) for x in hackeos(self.c, "2026-04-01")[0]["casos"]]
+
+    def test_limites_del_plazo(self):
+        for f in ("2026-02-28", "2026-03-01", "2026-05-30", "2026-05-31"):   # antes, día 0, día 90, día 91
+            self.alta("Estafa a clientes de Billetera Demo", f, "fraude")
+        self.assertEqual(self.casos(), [(0, True), (90, True)])
+
+    def test_que_no_avisa(self):
+        self.alta("Estafa a clientes de Banco Demo", "2026-03-10", "fraude")
+        self.alta("Lavado de activos con Billetera Demo", "2026-03-10", "lavado")
+        self.alta("Estafa con Billetera Demo", "2026-03-10", "fraude", estado="descartado")
+        self.assertEqual(self.casos(), [])
+
+    def test_fallo_por_estafa_anterior_no_avisa(self):
+        self.alta("Multaron a Billetera Demo por una estafa a un jubilado", "2026-03-13", "fraude")
+        self.assertEqual(self.casos(), [(12, False)])
+
+    def test_mencion_de_paso_queda_aparte(self):
+        self.alta("Estafa con criptomonedas", "2026-03-11", "fraude", texto="También opera Billetera Demo.")
+        self.assertEqual(self.casos(), [(10, False)])
+
+
+class Historia(unittest.TestCase):
+    def test_filtro_por_tema(self):
+        for t in ("quien es el rey las estafas el profugo", "condenaron por lavado activos a un cambista", "procesan a una banda por phishing"):
+            self.assertTrue(recolector.del_tema(t), t)
+        for t in ("los tres refuerzos que quiere ponzio", "apuntan a tres futbolistas por una estafa en espana", "subio el dolar"):
+            self.assertFalse(recolector.del_tema(t), t)
+
+    def test_cifra_enorme_no_suma_sola(self):
+        c = sqlite3.connect(":memory:")
+        c.row_factory = sqlite3.Row
+        c.executescript(base.ESQUEMA)
+        c.execute("INSERT INTO eventos(id,titulo,fecha,ultima) VALUES(1,'A','2026-02-01','2026-02-01')")
+        c.execute("INSERT INTO documentos(id,evento_id,url,titulo,fecha,tipo,vinculo) VALUES(1,1,'u','A','2026-02-01','fraude','psp')")
+        c.execute("INSERT INTO montos(documento_id,valor,moneda,rol,nivel) VALUES(1,3e9,'USD','fraude',0)")
+        base.recalcular(c, 1)
+        self.assertIsNone(c.execute("SELECT monto FROM eventos").fetchone()[0])
+
+    def test_confirmado_conserva_el_monto(self):
+        c = sqlite3.connect(":memory:")
+        c.row_factory = sqlite3.Row
+        c.executescript(base.ESQUEMA)
+        c.execute("INSERT INTO eventos(id,titulo,fecha,ultima,estado,monto,moneda) VALUES(1,'A','2026-02-01','2026-02-01','confirmado',500,'USD')")
+        for i, (v, f) in enumerate([(500, "2026-02-01"), (90000, "2026-01-01")], 1):
+            c.execute("INSERT INTO documentos(id,evento_id,url,titulo,fecha,tipo,vinculo) VALUES(?,1,?,'A',?,'fraude','psp')", (i, str(i), f))
+            c.execute("INSERT INTO montos(documento_id,valor,moneda,rol,nivel) VALUES(?,?,'USD','fraude',0)", (i, v))
+        base.recalcular(c, 1)
+        self.assertEqual(c.execute("SELECT monto FROM eventos").fetchone()[0], 500)
+        c.execute("DELETE FROM documentos WHERE id=1")   # la nota que daba ese monto se separó
+        base.recalcular(c, 1)
+        self.assertEqual(c.execute("SELECT monto FROM eventos").fetchone()[0], 90000)
+
+
+class CruceUIF(unittest.TestCase):
+    def setUp(self):
+        self.c = sqlite3.connect(":memory:")
+        self.c.row_factory = sqlite3.Row
+        self.c.executescript(base.ESQUEMA)
+        for i, (s, est) in enumerate([("GUTIERREZ FROZ CAMBIOS S.A.", "Firme"), ("COOPERATIVA DE CREDITO CONSUMO Y VIVIENDA EJEMPLAR LTDA", "Firme"), ("Banco Demo S.A", "Firme"),
+                                      ("CAMBIO INTERNACIONAL S.A.", "Firme"), ("Demotix S.R.L.", "Firme"), ("Daniel Ficticio", "Firme"), ("GLC", "Firme"), ("Demoshop S.A", "Nulidad total")]):
+            self.c.execute("INSERT INTO judicial(clave,fuente,titulo,sujeto,anio,url,estado,sector) VALUES(?,'UIF · Sanciones',?,?,'2023','u',?,'')", (str(i), f"R{i}", s, est))
+
+    def ver(self, texto):
+        self.c.execute("DELETE FROM documentos")
+        self.c.execute("INSERT INTO documentos(evento_id,url,titulo,fecha,resumen,propios) VALUES(1,'u','Caso','2026-01-01','',?)", (json.dumps(cruce_uif.propios(texto)),))
+        return [(x["entidad"], x["nivel"]) for x in cruce_uif.cruzar(self.c).get(1, [])]
+
+    def test_nombre_completo(self):
+        self.assertEqual(self.ver("Allanaron la firma Gutiérrez Froz Cambios S.A. en Rosario."), [("GUTIERREZ FROZ CAMBIOS S.A.", "exacta")])
+        self.assertEqual(self.ver("Giraron el dinero a Demotix SRL, según la causa."), [("Demotix S.R.L.", "exacta")])
+        self.assertEqual(self.ver("Tenía una cuenta en el Banco Demo."), [("Banco Demo", "exacta")])
+
+    def test_parcial(self):
+        self.assertEqual(self.ver("Usaban la cooperativa de crédito Ejemplar para cobrar."), [("COOPERATIVA DE CREDITO CONSUMO Y VIVIENDA EJEMPLAR LTDA", "parcial")])
+        self.assertEqual(self.ver("Declaró Juan Gutiérrez Froz."), [("GUTIERREZ FROZ CAMBIOS S.A.", "parcial")])
+
+    def test_no_senala_por_parecido(self):
+        for t in ("Condenaron a Pedro Ficticio Froz.", "El club Ejemplar ganó.", "Detuvieron a Daniel Ficticio.", "El Cambio Internacional de divisas bajó.", "Investigan a Demoshop S.A. por estafas.", "Demotix fue mencionada."):
+            self.assertEqual(self.ver(t), [], t)
+
+
+if __name__ == "__main__":
+    unittest.main()
