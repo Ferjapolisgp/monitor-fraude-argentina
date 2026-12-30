@@ -1,4 +1,5 @@
-datos/
+datos/*
+!datos/README.md
 __pycache__/
 *.db
 *.db-*

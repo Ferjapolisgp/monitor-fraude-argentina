@@ -1,38 +1,117 @@
+<div align="center">
+
+<img src="web/icono.svg" alt="" width="112">
+
 # Monitor de fraude y lavado
 
-Portal local que reúne noticias y documentos públicos sobre fraude, lavado de activos y hackeos vinculados a bancos, billeteras y PSP en Argentina. Agrupa las notas en casos únicos, estima el dinero de cada caso y lo muestra en un calendario y una vista de análisis.
+**Noticias y documentos públicos sobre fraude, lavado y hackeos a PSP, billeteras y bancos de Argentina, agrupados en casos únicos.**
 
-No usa IA ni servicios pagos. Requiere Python 3.10 o superior, sin dependencias.
+![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-c81e10?style=flat-square&labelColor=0b0b0b)
+![Sin dependencias](https://img.shields.io/badge/dependencias-ninguna-c81e10?style=flat-square&labelColor=0b0b0b)
+![Docker](https://img.shields.io/badge/Docker-listo-c81e10?style=flat-square&labelColor=0b0b0b)
+[![Licencia MIT](https://img.shields.io/badge/licencia-MIT-c81e10?style=flat-square&labelColor=0b0b0b)](LICENSE)
 
+[Empezar](#empezar) · [Pantallas](#pantallas) · [Docker](#docker) · [Cómo decide](#cómo-decide) · [Fuentes](#fuentes)
+
+</div>
+
+![Eventos: total, calendario y lista de casos](docs/capturas/eventos.png)
+
+<div align="center"><sub>Todas las capturas usan casos, personas y entidades ficticios.</sub></div>
+
+Corre en tu computadora, sin IA ni servicios pagos. Diez notas sobre la misma causa cuentan como un caso, y su dinero suma una sola vez.
+
+> [!IMPORTANT]
 > **Uso responsable.** Los datos se leen con reglas automáticas y pueden tener errores. Que una persona o empresa aparezca en un caso no significa que sea responsable: puede ser víctima, denunciante o alguien sin condena. Verificá siempre en la fuente original. Este repositorio contiene solo el código; no incluye noticias ni bases de datos.
-
-- **Abrir:** doble clic en `iniciar.bat` (o `python app.py`). Queda en http://127.0.0.1:9765 y solo se ve desde esta computadora.
-- **Actualizar:** botón «Actualizar». Con el portal abierto, también se actualiza solo cada 12 horas.
-- **Primera vez:** el portal arranca vacío y junta lo reciente en unos minutos. Para sumar historia, corré la carga histórica (ver «Fuentes»).
-- **Datos:** `datos/portal.db`, que se crea solo y no se sube al repositorio. Para respaldar, copiá la carpeta `datos` con el portal cerrado.
-- **Pruebas:** `python pruebas.py`.
 
 ## Qué incluye
 
 | Sección | Contenido |
 |---|---|
-| Eventos | Total en dólares, calendario por días o semanas y ficha de cada caso para confirmar, corregir el monto, unir o separar notas |
-| Análisis | Series de tiempo, movimientos, etapa judicial, modalidad, provincia, seguimiento de hackeos y cruce con sanciones de la UIF |
-| Documentos judiciales | Sanciones de la UIF y sumarios de jurisprudencia de SAIJ |
-| Fuentes | Estado de la última lectura, notas descartadas y alta manual de enlaces |
+| **Eventos** | Total en dólares, calendario por días o semanas y ficha de cada caso para confirmar, corregir el monto, unir o separar notas |
+| **Análisis** | Series de tiempo, movimientos, etapa judicial, modalidad, provincia, seguimiento de hackeos y cruce con sanciones de la UIF |
+| **Documentos judiciales** | Sanciones de la UIF y sumarios de jurisprudencia de SAIJ |
+| **Fuentes** | Estado de la última lectura, notas descartadas y alta manual de enlaces |
 
-## Archivos
+## Empezar
 
-| Archivo | Función |
-|---|---|
-| `app.py` | Servidor local y API |
-| `recolector.py` | Fuentes, lectura de notas y agrupación en casos |
-| `extraer.py` | Reglas de relevancia, montos, entidades, etapa y modalidad |
-| `base.py` | Base SQLite y conversión a dólares |
-| `seguimiento.py` | Del hackeo a la estafa, 90 días |
-| `cruce_uif.py` | Cruce con empresas sancionadas |
-| `web/` | Interfaz, sin librerías externas |
-| `pruebas.py` | Pruebas de las reglas, con ejemplos ficticios |
+| Quiero… | Comando | Dirección |
+|---|---|---|
+| Verlo con datos ficticios | `python demo.py` | http://127.0.0.1:9766 |
+| Usarlo en Windows | doble clic en `iniciar.bat` | http://127.0.0.1:9765 |
+| Usarlo en cualquier sistema | `python app.py` | http://127.0.0.1:9765 |
+| Usarlo con Docker | `docker compose up -d` | http://127.0.0.1:9765 |
+
+Sin Docker hace falta Python 3.10 o superior, y nada más.
+
+La primera vez arranca vacío y junta lo reciente en unos minutos. Después se actualiza cada 12 horas mientras esté abierto, o con el botón «Actualizar». Para sumar historia, mirá [Fuentes](#fuentes).
+
+## Pantallas
+
+**Ficha del caso:** cronología, enlaces y la frase de donde salió cada cifra.
+
+![Ficha de un caso](docs/capturas/ficha.png)
+
+**Análisis:** montos, casos y movimientos en el tiempo.
+
+![Vista de análisis](docs/capturas/analisis.png)
+
+<details>
+<summary><b>Más pantallas:</b> vista por semanas y tema claro</summary>
+
+El tema claro u oscuro sigue al del sistema.
+
+![Calendario por semanas](docs/capturas/semanas.png)
+![Tema claro](docs/capturas/eventos-claro.png)
+
+</details>
+
+## Docker
+
+```sh
+docker compose up -d                       # iniciar
+docker compose logs -f                     # ver qué está haciendo
+docker compose down                        # detener; los datos quedan
+docker compose --profile demo up demo      # demostración con datos ficticios
+```
+
+Los datos quedan en el volumen `datos`. **`docker compose down -v` los borra.**
+
+<details>
+<summary><b>Llevar a Docker una base que ya tenés</b></summary>
+
+Con el portal cerrado y antes del primer `up`:
+
+```sh
+docker compose run --rm -v "./datos:/origen:ro" portal python base.py importar /origen/portal.db
+```
+
+Copia la base sin modificar la original. Si la de Docker ya tiene casos, no reemplaza nada. Desde ese momento son dos bases separadas: lo que revises en una no pasa a la otra.
+
+</details>
+
+<details>
+<summary><b>Carga histórica y respaldo</b></summary>
+
+```sh
+docker compose exec portal python recolector.py --historico
+docker compose stop
+docker compose cp portal:/datos ./respaldo
+docker compose start
+```
+
+</details>
+
+> [!WARNING]
+> El portal no tiene usuarios ni contraseña. Por eso `compose.yaml` lo publica solo en `127.0.0.1`. No lo expongas a internet ni a una red compartida.
+
+## Configuración
+
+| Variable | Para qué | Valor inicial |
+|---|---|---|
+| `PORTAL_PUERTO` | Puerto del portal | `9765` |
+| `PORTAL_DB` | Ubicación de la base | `datos/portal.db` |
+| `PORTAL_HOST` | Dirección en la que escucha. Cambiala solo dentro de un contenedor | `127.0.0.1` |
 
 ## Cómo decide
 
@@ -54,10 +133,33 @@ Las reglas están en `extraer.py` (palabras, roles de montos, entidades) y `reco
 
 Ministerio Público Fiscal, fiscalías de Córdoba y Santa Fe, UIF (sanciones), SAIJ (jurisprudencia), BCRA (tipo de cambio), RSS de Infobae, La Nación, Clarín, Ámbito, iProUP, Perfil, La Capital, La Gaceta, Río Negro y El Día, y Bing Noticias.
 
-Carga histórica: `python recolector.py --historico` recorre los últimos 24 meses de los fiscales federales, las dos fiscalías provinciales y esos cuatro diarios. Se puede repetir sin duplicar. Los demás medios no tienen historia completa. Respeta la pausa que pide cada sitio (El Día: 5 segundos por página), por eso puede tardar bastante.
+**Carga histórica.** `python recolector.py --historico` recorre los últimos 24 meses de los fiscales federales, las dos fiscalías provinciales y esos cuatro diarios. Se puede repetir sin duplicar. Los demás medios no tienen historia completa. Respeta la pausa que pide cada sitio (El Día: 5 segundos por página), por eso puede tardar bastante.
 
 El recolector respeta el `robots.txt` de los sitios que lee. Por eso no recorre el buscador de sentencias de la Corte/CIJ ni Google Noticias.
 De cada nota se guarda título, bajada, enlace, nombres propios y frases cortas con cifras; no el texto completo.
+
+## Estructura
+
+```text
+├── app.py             servidor local y API
+├── recolector.py      fuentes, lectura de notas y agrupación en casos
+├── extraer.py         reglas de relevancia, montos, entidades, etapa y modalidad
+├── base.py            base SQLite, conversión a dólares e importación
+├── seguimiento.py     del hackeo a la estafa, 90 días
+├── cruce_uif.py       cruce con empresas sancionadas
+├── demo.py            portal de demostración con casos ficticios
+├── pruebas.py         pruebas de las reglas
+├── iniciar.bat        abre el portal en Windows
+├── Dockerfile · compose.yaml
+├── web/               interfaz, sin librerías externas
+├── datos/             tu base; no se publica
+├── docs/              capturas
+└── .claude/           configuración para abrirlo desde Claude Code
+```
+
+Cada carpeta tiene su propio README: [web](web/README.md), [datos](datos/README.md), [docs](docs/README.md) y [.claude](.claude/README.md).
+
+Para probar las reglas después de un cambio: `python pruebas.py`.
 
 ## Licencia
 

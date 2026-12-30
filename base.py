@@ -104,3 +104,22 @@ def recalcular(c, eid):
 
 def lista(s):
     return json.loads(s or "[]")
+
+
+def importar(origen):
+    """Copia una base existente a RUTA. No pisa una que ya tenga casos."""
+    c = abrir()
+    if c.execute("SELECT count(*) FROM eventos").fetchone()[0]:
+        raise SystemExit("La base de destino ya tiene casos: no se reemplazó nada.")
+    o = sqlite3.connect("file:" + os.path.abspath(origen).replace("\\", "/") + "?immutable=1", uri=True)
+    o.backup(c)
+    print("Casos importados:", c.execute("SELECT count(*) FROM eventos").fetchone()[0])
+    o.close()
+    c.close()
+
+
+if __name__ == "__main__":
+    import sys
+    if len(sys.argv) != 3 or sys.argv[1] != "importar":
+        raise SystemExit("Uso: python base.py importar RUTA_DE_LA_BASE")
+    importar(sys.argv[2])

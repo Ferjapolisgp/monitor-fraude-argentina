@@ -17,6 +17,7 @@ import recolector
 import seguimiento
 
 PUERTO = int(os.environ.get("PORTAL_PUERTO", 9765))
+HOST = os.environ.get("PORTAL_HOST", "127.0.0.1")  # 0.0.0.0 solo dentro de un contenedor
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 CADA_HORAS = 12
 
@@ -223,10 +224,10 @@ def reloj():
         time.sleep(900)
 
 
-if __name__ == "__main__":
+def servir():
     ThreadingHTTPServer.allow_reuse_address = False
     try:
-        s = ThreadingHTTPServer(("127.0.0.1", PUERTO), Pedido)
+        s = ThreadingHTTPServer((HOST, PUERTO), Pedido)
     except OSError:
         print("El portal ya está abierto (o el puerto está ocupado).")
         if "--sin-navegador" not in sys.argv:
@@ -240,3 +241,7 @@ if __name__ == "__main__":
         s.serve_forever()
     except KeyboardInterrupt:
         pass
+
+
+if __name__ == "__main__":
+    servir()

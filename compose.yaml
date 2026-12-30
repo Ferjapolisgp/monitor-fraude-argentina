@@ -1,0 +1,36 @@
+name: monitor-fraude
+
+services:
+  portal:
+    build: .
+    image: monitor-fraude-argentina
+    restart: unless-stopped
+    environment:
+      PORTAL_PUERTO: ${PORTAL_PUERTO:-9765}
+    ports:
+      # 127.0.0.1: el portal no tiene usuarios ni clave, así que solo se publica en esta computadora
+      - "127.0.0.1:${PORTAL_PUERTO:-9765}:${PORTAL_PUERTO:-9765}"
+    volumes:
+      - datos:/datos
+    read_only: true
+    tmpfs: /tmp
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  # Casos ficticios, sin leer noticias:  docker compose --profile demo up demo
+  demo:
+    profiles: [demo]
+    build: .
+    image: monitor-fraude-argentina
+    command: ["python", "demo.py", "--sin-navegador"]
+    environment:
+      PORTAL_PUERTO: "9766"
+    ports:
+      - "127.0.0.1:9766:9766"
+    read_only: true
+    tmpfs: /tmp
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  datos:

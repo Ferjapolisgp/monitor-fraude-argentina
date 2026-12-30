@@ -1,0 +1,5 @@
+*
+!*.py
+!web
+web/README.md
+pruebas.py
