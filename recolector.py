@@ -25,6 +25,7 @@ from email.utils import parsedate_to_datetime
 import base
 import cruce_uif
 import extraer as ex
+import registros
 import seguimiento
 
 UA = "Mozilla/5.0 (compatible; NewsMonitor/0.1)"
@@ -513,6 +514,26 @@ def judiciales(c, fuentes):
         fuentes["SAIJ · Jurisprudencia"] = "ERROR " + str(e)[:120]
 
 
+def _enviar(url, datos):
+    """Consulta de una tabla pública que el propio sitio carga por POST."""
+    if not permitido(url):
+        raise NoPermitido("El sitio no permite la lectura automática de esta página")
+    p = ur.Request(url, json.dumps(datos).encode(), {"User-Agent": UA, "Content-Type": "application/json"})
+    with ur.urlopen(p, timeout=30) as resp:
+        return resp.read(15_000_000).decode("utf8")
+
+
+def listas_oficiales(c, fuentes):
+    planilla = lambda i: _bajar(f"https://docs.google.com/spreadsheets/d/{i}/gviz/tq?tqx=out:csv&sheet=Hoja%201").decode("utf8")
+    for nombre, leer in ((registros.BCRA, lambda: f"{registros.leer_bcra(c, traer)} inscriptos"), (registros.CNV, lambda: registros.leer_cnv(c, traer, planilla, _enviar))):
+        try:
+            fuentes[nombre] = leer()
+        except Exception as e:
+            fuentes[nombre] = "ERROR " + str(e)[:120]
+        c.commit()
+    registros.activar(c)
+
+
 ESTADO = dict(activo=False, paso="")
 _uno = threading.Lock()
 
@@ -532,6 +553,7 @@ def recolectar(historico=False):
     ESTADO.update(activo=True, paso="Buscando en las fuentes")
     c = base.abrir()
     try:
+        registros.activar(c)
         inicio, fuentes = datetime.now().isoformat(timespec="seconds"), {}
         tareas = [(n, leer_rss, u) for n, u in RSS.items()] + [("Bing Noticias", leer_bing, q) for q in BUSQUEDAS]
         # entidades hackeadas hace menos de 90 días: se buscan sus estafas a propósito
@@ -593,6 +615,8 @@ def recolectar(historico=False):
         ESTADO["paso"] = "Leyendo documentos judiciales"
         c.commit()
         judiciales(c, fuentes)
+        ESTADO["paso"] = "Leyendo registros del BCRA y la CNV"
+        listas_oficiales(c, fuentes)
         completar_nombres(c)
         c.execute("INSERT INTO ejecuciones(inicio,fin,nuevos,novedades,fuentes) VALUES(?,?,?,?,?)",
                   (inicio, datetime.now().isoformat(timespec="seconds"), res["nuevo"], res["novedad"], json.dumps(fuentes, ensure_ascii=False)))

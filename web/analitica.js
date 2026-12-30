@@ -187,6 +187,12 @@ function analizar() {
   P.push(panel("Entidades de los casos sancionadas por la UIF", ACLARA + " Solo se comparan empresas: casi la mitad de las sanciones publica iniciales y no se puede cruzar.",
     cruces.length ? h("div", {class: "seg"}, cruces.map(({e, u}) => sancionada(u, e))) : h("p", {class: "suave"}, "Ninguna coincidencia con estos filtros."), "ancho"));
 
+  const alertas = l.flatMap(e => e.registros.filter(u => u.tipo === "cnv").map(u => ({e, u})));
+  P.push(panel("Entidades de los casos con alerta de la CNV", ACLARA_REG + " Incluye órdenes de cese vigentes, denuncias penales y listas de no inscriptos. Las personas no se cruzan.",
+    alertas.length ? h("div", {class: "seg"}, alertas.map(({e, u}) => registro(u, e))) : h("p", {class: "suave"}, "Ninguna coincidencia con estos filtros."), "ancho"));
+  const psp = porGrupo(l, e => e.registros.filter(u => u.tipo === "bcra").map(u => u.entidad)), faltan = [...new Set(l.flatMap(e => e.sin_registro))].sort();
+  P.push(panel("Casos que nombran a un PSP inscripto en el BCRA", "La inscripción es la de hoy. Que se lo nombre no implica responsabilidad.", [psp.length ? horizontales(psp) : h("p", {class: "suave"}, "Ninguno con estos filtros."), faltan.length ? h("p", {class: "suave"}, sinRegistro(faltan)) : null]));
+
   // concentración y tamaño
   let s = 0;
   P.push(panel("Dónde se concentra el dinero", "Los casos con mayor monto y el porcentaje que acumulan.", con.length ? horizontales(con.slice(0, 8).map(e => { s += e.monto_usd; return {t: e.titulo, n: e.monto_usd, der: `${usd(e.monto_usd)} · ${nf(100 * s / total, 1)} %`,

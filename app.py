@@ -14,6 +14,7 @@ import base
 import cruce_uif
 import extraer as ex
 import recolector
+import registros
 import seguimiento
 
 PUERTO = int(os.environ.get("PORTAL_PUERTO", 9765))
@@ -30,7 +31,7 @@ def eventos(c):
     docs = {}
     for d in c.execute("SELECT id, evento_id, fecha, medio, oficial, titulo, resumen, url, instituciones FROM documentos ORDER BY fecha, id"):
         docs.setdefault(d["evento_id"], []).append(d)
-    out, uif = [], cruce_uif.cruzar(c)
+    out, uif, regs = [], cruce_uif.cruzar(c), registros.cruzar(c)
     for e in c.execute("SELECT * FROM eventos ORDER BY fecha DESC, id DESC"):
         ds = docs.get(e["id"], [])
         medios = {ex.plano(d["medio"]) for d in ds}
@@ -44,7 +45,8 @@ def eventos(c):
         etapas = [ex.etapa(d["titulo"]) or ex.etapa(d["resumen"] or "") for d in ds]
         etapa = "Sobreseimiento" if sobreseido else max((s for s in etapas if s and s != "Sobreseimiento"), key=ex.ETAPAS.index, default=None)
         titulos, bajadas = " . ".join(d["titulo"] for d in ds), " . ".join(d["resumen"] or "" for d in ds)
-        x = dict(e, uif=uif.get(e["id"], []), sobreseido=sobreseido, etapa=etapa, modalidades=ex.modalidades(titulos + " . " + bajadas),
+        x = dict(e, uif=uif.get(e["id"], []), registros=regs.get(e["id"], []), sin_registro=registros.sin_coincidencia(sorted(visibles), regs.get(e["id"], [])),
+                 sobreseido=sobreseido, etapa=etapa, modalidades=ex.modalidades(titulos + " . " + bajadas),
                  provincias=ex.provincias(titulos) or ex.provincias(bajadas) or
                  sorted({p for d in ds for k, p in (("mpfcordoba.", "Córdoba"), ("mpa.santafe.", "Santa Fe")) if k in d["url"]}),
                  notas=[dict(fecha=d["fecha"], titulo=d["titulo"], medio=d["medio"]) for d in ds], fuentes=len(ds), medios=len(medios),
@@ -225,6 +227,9 @@ def reloj():
 
 
 def servir():
+    c = base.abrir()
+    registros.activar(c)
+    c.close()
     ThreadingHTTPServer.allow_reuse_address = False
     try:
         s = ThreadingHTTPServer((HOST, PUERTO), Pedido)

@@ -4,7 +4,7 @@ Acá se crea `portal.db` la primera vez que abrís el portal. **De esta carpeta 
 
 | Archivo | Qué es |
 |---|---|
-| `portal.db` | Casos, notas, montos, revisiones y sanciones, en SQLite |
+| `portal.db` | Casos, notas, montos, revisiones, sanciones y registros oficiales, en SQLite |
 | `portal.db-wal`, `portal.db-shm` | Temporales de SQLite mientras el portal está abierto. No los borres |
 
 - **Respaldar:** cerrá el portal y copiá la carpeta.

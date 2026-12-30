@@ -7,6 +7,7 @@ import base
 import extraer as ex
 import cruce_uif
 import recolector
+import registros
 from recolector import mismo_caso
 from seguimiento import hackeos
 
@@ -166,6 +167,57 @@ class Historia(unittest.TestCase):
         c.execute("DELETE FROM documentos WHERE id=1")   # la nota que daba ese monto se separó
         base.recalcular(c, 1)
         self.assertEqual(c.execute("SELECT monto FROM eventos").fetchone()[0], 90000)
+
+
+class Registros(unittest.TestCase):
+    def setUp(self):
+        self.c = sqlite3.connect(":memory:")
+        self.c.row_factory = sqlite3.Row
+        self.c.executescript(base.ESQUEMA)
+        self.c.execute("INSERT INTO eventos(id,titulo,fecha,ultima) VALUES(1,'Caso','2026-01-01','2026-01-01')")
+
+    def caso(self, titulo, texto="", bcra=(), cnv=()):
+        for t in ("judicial", "documentos"):
+            self.c.execute("DELETE FROM " + t)
+        if bcra:
+            registros._guardar(self.c, registros.BCRA, "bcra|", [(f"bcra|{i}", "PSP", leg, "Cuentas de pago", "", "u", "Inscripto", m) for i, (leg, m) in enumerate(bcra)])
+        if cnv:
+            registros._guardar(self.c, registros.CNV, "cnv|x|", [(f"cnv|x|{i}", "R", s, "Cese", "2026", "u", est, d) for i, (s, est, d) in enumerate(cnv)])
+        self.c.execute("INSERT INTO documentos(evento_id,url,titulo,fecha,resumen,propios) VALUES(1,'u',?,'2026-01-01','',?)", (titulo, json.dumps(cruce_uif.propios(texto))))
+        return [(u["tipo"], u["entidad"], u["nivel"]) for u in registros.cruzar(self.c).get(1, [])]
+
+    def test_marca_comun_no_coincide(self):
+        psp = [("Uno Demo S.A.", "COIN"), ("Dos Demo S.A.", "Lista"), ("Tres Demo S.A.", "FictiPay")]
+        self.assertEqual(self.caso("La Lista de estafas con COIN y pagos", bcra=psp), [])
+        self.assertEqual(self.caso("Estafa a clientes de FictiPay", bcra=psp), [("bcra", "FictiPay", "exacta")])
+
+    def test_banco_con_y_no_coincide_con_la_ciudad(self):
+        cnv = [("BANCO DE MUESTRA Y BUENOS AIRES S.A.U.", "Vigente", "")]
+        self.assertEqual(self.caso("Una estafa en Buenos Aires", "La Ciudad de Buenos Aires informó", cnv=cnv), [])
+
+    def test_personas_y_levantadas_no_se_cruzan(self):
+        cnv = [("PEREZ FICTICIO, JUAN CARLOS", "Vigente", ""), ("Zoilo INVENTADO MUESTRA S/ POSIBLE OFERTA", "Vigente", "se intimó al Sr. Zoilo INVENTADO MUESTRA al cese"),
+               ("RINDE FICTICIO CAPITAL S/ OFERTA", "Levantada", "")]
+        self.assertEqual(self.caso("Zoilo Inventado Muestra y Rinde Ficticio Capital", "Juan Carlos Perez Ficticio", cnv=cnv), [])
+
+    def test_alerta_vigente(self):
+        cnv = [("Expte 1/2026 “RINDE FICTICIO CAPITAL Y OTROS S/ POSIBLE OFERTA PÚBLICA IRREGULAR”", "Vigente", "")]
+        self.assertEqual(self.caso("Denuncian a Rinde Ficticio Capital por estafa", cnv=cnv), [("cnv", "RINDE FICTICIO CAPITAL", "exacta")])
+
+    def test_no_guarda_documentos_de_personas(self):
+        self.assertNotRegex(registros.sin_documento("Sr. Juan FICTICIO (D.N.I. N° 11.222.333), DEMO S.A. (C.U.I.T. N° 30-11222333-9)"), r"\d{3}")
+
+    def test_lista_incompleta_no_borra(self):
+        fila = lambda i: (f"cnv|x|{i}", "R", f"Demo {i}", "Cese", "2026", "u", "Vigente", "")
+        registros._guardar(self.c, registros.CNV, "cnv|x|", [fila(i) for i in range(10)])
+        with self.assertRaises(ValueError):
+            registros._guardar(self.c, registros.CNV, "cnv|x|", [fila(1)])
+        registros._guardar(self.c, registros.CNV, "cnv|x|", [fila(i) for i in range(9)])
+        self.assertEqual([r[0] for r in self.c.execute("SELECT clave FROM judicial WHERE estado=?", (registros.FUERA,))], ["cnv|x|9"])
+
+    def test_orden_levantada(self):
+        base_ = dict(Fecha="/Date(1700000000000)/", NroReso="R1", Persona="DEMO S.A.", Descripcion="se intimó", Link=None, TipoResoDescripcion="Resolución de Cese")
+        self.assertEqual([f[6] for f in registros.filas_ceses([dict(base_, RelacionReso=None), dict(base_, RelacionReso="Levantamiento")])], ["Vigente", "Levantada"])
 
 
 class CruceUIF(unittest.TestCase):

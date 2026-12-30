@@ -227,7 +227,7 @@ def montos(texto, nivel):
 
 # ---------- nombres e instituciones ----------
 INSTITUCIONES = {
-    "Mercado Pago": r"mercado ?pago", "Ualá": r"\buala\b", "Naranja X": r"naranja x", "Personal Pay": r"personal pay",
+    "Mercado Pago": r"mercado ?pago", "Ualá": r"\buala\b", "Naranja X": r"naranja ?x\b", "Personal Pay": r"personal pay",
     "Cuenta DNI": r"cuenta dni", "MODO": r"\bapp modo\b|billetera modo", "Ripio": r"\bripio\b", "Lemon": r"\blemon\b",
     "Interbanking": r"interbanking", "Brubank": r"brubank", "Prex": r"\bprex\b", "Belo": r"billetera belo|\bbelo app\b",
     "Banco Nación": r"banco (de la )?nacion", "Banco Provincia": r"banco (de la )?provincia\b", "Banco Galicia": r"banco galicia",
@@ -238,6 +238,7 @@ INSTITUCIONES = {
     "RainbowEx": r"rainbow ?ex", "$LIBRA": r"\$libra|(causa|caso|comision|token) libra|cripto ?gate",
 }
 
+MARCAS = {}
 
 # Nombres que identifican un caso por sí solos, sin importar cuánto tiempo pase entre notas
 CASOS = {"RainbowEx", "$LIBRA", "Sur Finanzas", "Generación Zoe"}
@@ -246,7 +247,14 @@ CASOS = {"RainbowEx", "$LIBRA", "Sur Finanzas", "Generación Zoe"}
 @lru_cache(20000)
 def _instituciones(texto):
     p = plano(texto)
-    return tuple(sorted(k for k, r in INSTITUCIONES.items() if re.search(r, p)))
+    return tuple(sorted({k for k, r in INSTITUCIONES.items() if re.search(r, p)} | {k for k, r in MARCAS.items() if r.search(texto)}))
+
+
+def reconocer(marcas):
+    """Entidades del registro del BCRA, que se suman a INSTITUCIONES. Acá importan las mayúsculas."""
+    MARCAS.clear()
+    MARCAS.update({k: re.compile(r) for k, r in marcas.items()})
+    _instituciones.cache_clear()
 
 
 def instituciones(texto):

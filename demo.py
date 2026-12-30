@@ -77,6 +77,11 @@ def crear():
                                     ("Remesas Ficticias S.R.L.", "Remesadoras de fondos"), ("Banco Inventado S.A.", "Entidades financieras y cambiarias")] * 4):
         c.execute("""INSERT INTO judicial(clave,fuente,titulo,sujeto,sector,anio,url,estado,extracto,financiero,visto) VALUES(?,?,?,?,?,?,?,?,'',1,?)""",
                   (f"demo{i}", "UIF · Sanciones", f"Resolución ficticia N° {i + 1}", suj, sec, str(hoy.year - i // 3), "https://ejemplo.invalid/sancion", "Firme", hoy.isoformat()))
+    c.execute("""INSERT INTO judicial(clave,fuente,titulo,sujeto,sector,anio,url,estado,extracto,financiero,visto) VALUES
+                 ('bcra|1','BCRA · Registro de PSP','PSP N° 1','Billetera Demo S.A.','Cuentas de pago','','https://ejemplo.invalid/psp','Inscripto','Billetera Demo',1,'')""")
+    c.execute("""INSERT INTO judicial(clave,fuente,titulo,sujeto,sector,anio,url,estado,extracto,financiero,visto) VALUES
+                 ('cnv|cese|1','CNV · Alertas','Resolución ficticia 77',?,'Cese o advertencia',?,'https://ejemplo.invalid/cnv','Vigente','',1,'')""", ("Rinde Muestra Capital", str(hoy.year)))
+    nota(None, "Mendoza: denuncian una estafa con inversiones de Rinde Muestra Capital", 2, "fraude", monto=310e6)
     ahora = datetime.now().isoformat(timespec="seconds")
     c.execute("INSERT INTO ejecuciones(inicio,fin,nuevos,novedades,fuentes) VALUES(?,?,?,?,?)", (ahora, ahora, 0, 0, json.dumps({"Datos ficticios": "demostración"})))
     c.commit()

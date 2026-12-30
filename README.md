@@ -29,8 +29,8 @@ Corre en tu computadora, sin IA ni servicios pagos. Diez notas sobre la misma ca
 | Sección | Contenido |
 |---|---|
 | **Eventos** | Total en dólares, calendario por días o semanas y ficha de cada caso para confirmar, corregir el monto, unir o separar notas |
-| **Análisis** | Series de tiempo, movimientos, etapa judicial, modalidad, provincia, seguimiento de hackeos y cruce con sanciones de la UIF |
-| **Documentos judiciales** | Sanciones de la UIF y sumarios de jurisprudencia de SAIJ |
+| **Análisis** | Series de tiempo, movimientos, etapa judicial, modalidad, provincia, seguimiento de hackeos y cruce con sanciones de la UIF, alertas de la CNV y el registro de PSP del BCRA |
+| **Documentos y registros** | Sanciones de la UIF, jurisprudencia de SAIJ, alertas de la CNV y PSP inscriptos en el BCRA |
 | **Fuentes** | Estado de la última lectura, notas descartadas y alta manual de enlaces |
 
 ## Empezar
@@ -123,6 +123,7 @@ docker compose start
 | Sobreseimiento | Se marca según lo último que informen el título o la bajada de las notas. El monto sigue sumando. |
 | Hackeo a estafa | Durante 90 días desde un hackeo se buscan estafas nuevas de esa entidad. Avisa si está en el título o la bajada; si solo está en el texto, queda como mención de paso. Los fallos, multas y juicios no avisan, porque tratan de estafas anteriores. Las entidades reconocidas están en `INSTITUCIONES`, en `extraer.py`. |
 | Cruce con la UIF | Compara empresas, no personas. «Coincide el nombre» es nombre completo; «parcial» hay que verificarla. Quedan afuera las sanciones con iniciales y las anuladas. De cada nota se guardan los nombres propios para poder volver a cruzar. |
+| Registro de PSP y alertas de la CNV | Compara nombres con las listas de hoy, no con las de la fecha del caso. Las marcas que son palabras comunes («COIN», «Lista») solo coinciden por su razón social. No se cruzan personas ni órdenes de cese levantadas, y no se guardan DNI. Que una entidad no aparezca no prueba que opere sin permiso. |
 | Análisis | Etapa, modalidad y provincia se leen del título y la bajada. Antes del primer uso solo hay historia de las fuentes que la publican (ver «Fuentes»). |
 | Respaldo | «Fuente oficial» (sitio .gob.ar o .gov.ar), «Corroborada» (dos medios o más) o «Una sola fuente». Dos medios pueden repetir el mismo cable. |
 | Hackeos | Solo si afectan a bancos, billeteras o pagos. La ficha muestra otros casos con la misma entidad, como pista y no como prueba. |
@@ -131,7 +132,7 @@ Las reglas están en `extraer.py` (palabras, roles de montos, entidades) y `reco
 
 ## Fuentes
 
-Ministerio Público Fiscal, fiscalías de Córdoba y Santa Fe, UIF (sanciones), SAIJ (jurisprudencia), BCRA (tipo de cambio), RSS de Infobae, La Nación, Clarín, Ámbito, iProUP, Perfil, La Capital, La Gaceta, Río Negro y El Día, y Bing Noticias.
+Ministerio Público Fiscal, fiscalías de Córdoba y Santa Fe, UIF (sanciones), SAIJ (jurisprudencia), BCRA (tipo de cambio y registro de PSP), CNV (ceses, denuncias penales, PSAV y otras entidades no inscriptas), RSS de Infobae, La Nación, Clarín, Ámbito, iProUP, Perfil, La Capital, La Gaceta, Río Negro y El Día, y Bing Noticias.
 
 **Carga histórica.** `python recolector.py --historico` recorre los últimos 24 meses de los fiscales federales, las dos fiscalías provinciales y esos cuatro diarios. Se puede repetir sin duplicar. Los demás medios no tienen historia completa. Respeta la pausa que pide cada sitio (El Día: 5 segundos por página), por eso puede tardar bastante.
 
@@ -147,6 +148,7 @@ De cada nota se guarda título, bajada, enlace, nombres propios y frases cortas 
 ├── base.py            base SQLite, conversión a dólares e importación
 ├── seguimiento.py     del hackeo a la estafa, 90 días
 ├── cruce_uif.py       cruce con empresas sancionadas
+├── registros.py       registro de PSP del BCRA y alertas de la CNV
 ├── demo.py            portal de demostración con casos ficticios
 ├── pruebas.py         pruebas de las reglas
 ├── iniciar.bat        abre el portal en Windows

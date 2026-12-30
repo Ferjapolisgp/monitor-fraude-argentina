@@ -124,7 +124,8 @@ function lista(periodo, todos) {
   $("#ver-todo").hidden = !sel;
   $("#lista").replaceChildren(...(x.length ? x.map(e => h("li", {}, h("button", {onclick: () => abrir(e.id)},
     h("span", {class: "tit"}, e.titulo, e.sobreseido ? h("span", {class: "marca"}, "Con sobreseimiento") : null,
-      e.uif.some(u => u.nivel === "exacta" && u.directa) ? h("span", {class: "marca neutra"}, "Nombra a sancionada por UIF") : null),
+      e.uif.some(u => u.nivel === "exacta" && u.directa) ? h("span", {class: "marca neutra"}, "Nombra a sancionada por UIF") : null,
+      e.registros.some(u => u.tipo === "cnv" && u.nivel === "exacta" && u.directa) ? h("span", {class: "marca"}, "Nombra a alertada por CNV") : null),
     h("span", {class: "val"}, e.monto ? [plata(e.monto, e.moneda), e.moneda !== "USD" && e.monto_usd ? h("small", {}, usd(e.monto_usd)) : null] : h("small", {}, "Sin monto")),
     h("span", {class: "meta"}, `${fecha(e.fecha)} · ${TIPOS[e.tipo]} · ${RESP[e.respaldo]}`, e.fuentes > 1 ? ` · ${e.fuentes} notas` : "",
       e.estado === "confirmado" ? h("span", {class: "ok"}, " · ✓ Confirmado") : "", e.novedad ? h("span", {class: "av"}, " · ● Hay novedades") : "",
@@ -159,6 +160,15 @@ function sancionada(u, caso) {
     h("div", {}, u.sanciones.length === 1 ? "Sanción: " : "Sanciones: ", u.sanciones.flatMap((s, i) => [i ? ", " : "", enlace(s.url, s.titulo), ` (${s.anio}${/nulidad/i.test(s.estado) ? ", " + s.estado.toLowerCase() : ""})`])));
 }
 const ACLARA = "La sanción es administrativa y por otro hecho. En este caso la entidad puede ser víctima, denunciante o solo el lugar de una cuenta.";
+const ACLARA_REG = "Se compara por nombre y con las listas de hoy, no con las de la fecha del caso. La entidad puede ser víctima o solo el medio usado.";
+function registro(u, e) {
+  const cnv = u.tipo === "cnv";
+  return h("div", {class: "sancion"}, h("div", {}, h("b", {}, u.entidad), ` · ${cnv ? "con alerta de la CNV" : "inscripta como PSP en el BCRA"}${u.nivel === "exacta" ? "" : " · coincidencia parcial, hay que verificarla"}`),
+    h("div", {class: "suave"}, e ? [ir(e.id, e.titulo), u.directa ? "" : " · mención en el texto"] : [`Aparece como «${u.nombre}» en `, enlace(u.nota.url, u.nota.titulo)]),
+    u.registros.slice(0, 4).map(r => h("div", {}, enlace(r.url, r.titulo), h("span", {class: "suave"}, cnv ? ` · ${r.lista}` : ` · ${r.sujeto} · ${r.lista}`))),
+    u.registros.length > 4 ? h("div", {class: "suave"}, `y ${u.registros.length - 4} más`) : null);
+}
+const sinRegistro = l => `Sin coincidencia en el registro de PSP: ${l.join(", ")}. No prueba que operen sin permiso: pueden figurar con otra razón social o en el registro de cripto de la CNV, que el portal todavía no lee.`;
 // Mismo bloque en la ficha del hackeo y en la vista Análisis
 function plazo(k) {
   if (!k.entidades.length) return h("p", {class: "suave"}, "Sin seguimiento: ningún título nombra una entidad reconocida.");
@@ -207,18 +217,19 @@ function ficha(e) {
       e.documentos.length > 1 ? h("button", {onclick: () => cambiar(e.id, {accion: "separar", documento: d.id})}, "Separar") : null)),
     e.relacionados.length ? [h("h3", {}, "Otros casos con la misma entidad"), h("p", {class: "suave"}, "Coincidencia de entidad, no prueba de vínculo."), e.relacionados.map(r => h("div", {class: "item"}, h("div", {}, h("a", {href: "#", onclick: x => { x.preventDefault(); abrir(r.id); }}, r.titulo), h("div", {class: "suave"}, `${fecha(r.fecha)} · ${TIPOS[r.tipo]} · ${r.comparten.join(", ")}`))))] : null,
     e.uif.length ? [h("h3", {}, "Entidades sancionadas por la UIF"), h("p", {class: "suave"}, ACLARA), e.uif.map(u => sancionada(u))] : null,
+    e.registros.length || e.sin_registro.length ? [h("h3", {}, "Registro de PSP y alertas de la CNV"), h("p", {class: "suave"}, ACLARA_REG), e.registros.map(u => registro(u)), e.sin_registro.length ? h("p", {class: "suave"}, sinRegistro(e.sin_registro)) : null] : null,
     seg.filter(k => k.id === e.id).map(k => [h("h3", {}, "Estafas en los 90 días posteriores"), plazo(k)]),
     seg.flatMap(k => k.casos.filter(c => c.id === e.id).map(c => [h("h3", {}, "Hackeo previo de la misma entidad"), h("p", {}, `${c.entidad}${c.directa ? "" : c.previa ? " (fallo o juicio por una estafa anterior)" : " (mención de paso)"}, ${aLos(c)}: `, ir(k.id, k.titulo)), h("p", {class: "suave"}, "Coincidencia de entidad y fechas, no prueba de vínculo.")])),
     h("h3", {}, "Unir con otro evento"), h("div", {class: "editor"}, con, h("button", {onclick: () => con.value && cambiar(e.id, {accion: "unir", con: Number(con.value)})}, "Unir")),
     h("h3", {}, "Notas propias"), nota, h("div", {class: "botones"}, h("button", {onclick: () => cambiar(e.id, {accion: "nota", valor: nota.value})}, "Guardar nota"))].flat(4).filter(Boolean));
 }
 
-const enCasos = id => ev.filter(e => e.estado !== "descartado" && e.uif.some(u => u.sanciones.some(s => s.id === id)));
+const enCasos = id => ev.filter(e => e.estado !== "descartado" && (e.uif.some(u => u.sanciones.some(s => s.id === id)) || e.registros.some(u => u.registros.some(s => s.id === id))));
 function judicial() {
   const f = $("#j-fuente").value, s = $("#j-fin").value, q = plano($("#j-texto").value);
   const l = jud.filter(d => (!f || d.fuente === f) && (!s || (s === "casos" ? enCasos(d.id).length : d.financiero)) && (!q || plano([d.titulo, d.sujeto, d.sector, d.extracto, d.anio].join(" ")).includes(q)));
   $("#j-cuenta").textContent = plural(l.length, "documento", "documentos") + (l.length > 300 ? " (se muestran 300)" : "");
-  $("#j-filas").replaceChildren(...l.slice(0, 300).map(d => h("tr", {}, h("td", {}, d.anio || "s/f"), h("td", {}, enlace(d.url, d.titulo), h("div", {class: "suave"}, d.fuente)), h("td", {}, d.sujeto || d.extracto, enCasos(d.id).map(e => h("div", {class: "suave"}, "Nombrada en: ", ir(e.id, e.titulo)))), h("td", {}, d.sector), h("td", {}, d.estado))));
+  $("#j-filas").replaceChildren(...l.slice(0, 300).map(d => h("tr", {}, h("td", {}, d.anio || "s/f"), h("td", {}, enlace(d.url, d.titulo), h("div", {class: "suave"}, d.fuente)), h("td", {}, d.sujeto || d.extracto, d.fuente.startsWith("BCRA") && d.extracto && d.extracto !== d.sujeto ? h("div", {class: "suave"}, d.extracto) : null, enCasos(d.id).map(e => h("div", {class: "suave"}, "Nombrada en: ", ir(e.id, e.titulo)))), h("td", {}, d.sector), h("td", {}, d.estado))));
 }
 
 async function fuentes() {
@@ -232,6 +243,7 @@ async function vigilar() {
   const f = await api("fuentes"), a = f.estado.activo;
   $("#actualizar").disabled = a;
   $("#estado").textContent = a ? f.estado.paso + "…" : f.ultima ? "Actualizado " + new Date(f.ultima.fin).toLocaleString("es-AR", {dateStyle: "short", timeStyle: "short"}) : "";
+  if (!a && vigilar.antes) jud = null;
   if (a) setTimeout(() => vigilar().then(() => {}), 2000); else if (vigilar.antes) await cargar();
   vigilar.antes = a;
 }
