@@ -25,6 +25,10 @@ CREATE TABLE IF NOT EXISTS descartados(url TEXT PRIMARY KEY, titulo TEXT, motivo
 CREATE TABLE IF NOT EXISTS ejecuciones(id INTEGER PRIMARY KEY, inicio TEXT, fin TEXT, nuevos INTEGER, novedades INTEGER, fuentes TEXT);
 CREATE TABLE IF NOT EXISTS cotizaciones(fecha TEXT, moneda TEXT, ars REAL, PRIMARY KEY(fecha, moneda));
 CREATE TABLE IF NOT EXISTS avisos_vistos(hackeo INTEGER, estafa INTEGER, entidad TEXT, PRIMARY KEY(hackeo, estafa, entidad));
+CREATE TABLE IF NOT EXISTS historial(id INTEGER PRIMARY KEY, evento_id INTEGER NOT NULL, cuando TEXT NOT NULL, actor TEXT NOT NULL,
+  accion TEXT NOT NULL, detalle TEXT NOT NULL, respaldo TEXT, deshecho INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS datos(id INTEGER PRIMARY KEY, evento_id INTEGER NOT NULL, campo TEXT NOT NULL, valor TEXT NOT NULL, fuente TEXT, cuando TEXT NOT NULL, actor TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS i_hist_ev ON historial(evento_id);
 CREATE INDEX IF NOT EXISTS i_doc_ev ON documentos(evento_id);
 CREATE INDEX IF NOT EXISTS i_ev_fecha ON eventos(fecha);
 """
@@ -36,8 +40,10 @@ def abrir():
     c.row_factory = sqlite3.Row
     c.execute("PRAGMA journal_mode=WAL")
     c.executescript(ESQUEMA)
-    if "propios" not in {r["name"] for r in c.execute("PRAGMA table_info(documentos)")}:
-        c.execute("ALTER TABLE documentos ADD COLUMN propios TEXT")
+    for tabla, columna, tipo in (("documentos", "propios", "TEXT"), ("documentos", "expuestos", "TEXT"),
+                                 ("eventos", "desmentido_manual", "INTEGER"), ("eventos", "expuestos_manual", "TEXT")):
+        if columna not in {r["name"] for r in c.execute(f"PRAGMA table_info({tabla})")}:
+            c.execute(f"ALTER TABLE {tabla} ADD COLUMN {columna} {tipo}")
     return c
 
 

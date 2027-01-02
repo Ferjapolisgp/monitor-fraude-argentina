@@ -6,6 +6,7 @@ import unittest
 import base
 import extraer as ex
 import cruce_uif
+import expediente
 import recolector
 import registros
 from recolector import mismo_caso
@@ -246,6 +247,61 @@ class CruceUIF(unittest.TestCase):
     def test_no_senala_por_parecido(self):
         for t in ("Condenaron a Pedro Ficticio Froz.", "El club Ejemplar ganó.", "Detuvieron a Daniel Ficticio.", "El Cambio Internacional de divisas bajó.", "Investigan a Demoshop S.A. por estafas.", "Demotix fue mencionada."):
             self.assertEqual(self.ver(t), [], t)
+
+
+class Expediente(unittest.TestCase):
+    def setUp(self):
+        self.c = sqlite3.connect(":memory:")
+        self.c.row_factory = sqlite3.Row
+        self.c.executescript(base.ESQUEMA)
+        for col in ("documentos ADD COLUMN expuestos TEXT", "eventos ADD COLUMN desmentido_manual INTEGER", "eventos ADD COLUMN expuestos_manual TEXT"):
+            self.c.execute("ALTER TABLE " + col)
+
+    def caso(self, titulo, **campos):
+        eid = self.c.execute("INSERT INTO eventos(titulo,fecha,ultima) VALUES(?,'2026-01-01','2026-01-01')", (titulo,)).lastrowid
+        self.c.execute("INSERT INTO documentos(evento_id,url,titulo,fecha,resumen,tipo,vinculo) VALUES(?,?,?,'2026-01-01','','fraude','psp')", (eid, titulo, titulo))
+        for k, v in campos.items():
+            self.c.execute(f"UPDATE eventos SET {k}=? WHERE id=?", (v, eid))
+        return eid
+
+    def ver(self, eid):
+        return self.c.execute("SELECT * FROM eventos WHERE id=?", (eid,)).fetchone()
+
+    def test_unir_conserva_lo_cargado_a_mano_y_se_deshace(self):
+        a = self.caso("Caso A", nota="nota a")
+        b = self.caso("Caso B", nota="nota b", estado="confirmado", monto=500.0, moneda="USD", monto_origen="manual")
+        expediente.cambiar(self.c, self.ver(b), dict(accion="dato_agregar", campo="Entidad", valor="Banco Demo"), "portal")
+        expediente.cambiar(self.c, self.ver(a), dict(accion="unir", con=b), "portal")
+        self.assertIsNone(self.ver(b))
+        self.assertEqual((self.ver(a)["nota"], self.ver(a)["monto"], self.ver(a)["monto_origen"]), ("nota a\n\nnota b", 500, "manual"))
+        h = self.c.execute("SELECT id FROM historial WHERE accion='unir'").fetchone()[0]
+        expediente.cambiar(self.c, self.ver(a), dict(accion="deshacer", historial=h), "mcp")
+        self.assertEqual((self.ver(a)["nota"], self.ver(a)["monto"]), ("nota a", None))
+        self.assertEqual((self.ver(b)["nota"], self.ver(b)["estado"], self.ver(b)["monto"]), ("nota b", "confirmado", 500))
+        self.assertEqual(self.c.execute("SELECT evento_id FROM datos").fetchone()[0], b)
+        with self.assertRaises(ValueError):
+            expediente.cambiar(self.c, self.ver(a), dict(accion="deshacer", historial=h), "portal")
+
+    def test_desmentida(self):
+        self.assertTrue(ex.desmentida("Billetera Demo desmintió haber sufrido un hackeo"))
+        self.assertTrue(ex.desmentida("Banco Demo negó el ciberataque"))
+        self.assertFalse(ex.desmentida("Banco Demo no desmintió la filtración"))
+        self.assertFalse(ex.desmentida("El acusado negó conocer a la víctima"))
+
+    def test_datos_expuestos_y_riesgo(self):
+        self.assertEqual(ex.expuestos("Se filtraron correos electrónicos y DNI de clientes."), ["documento", "correo"])
+        self.assertEqual(ex.expuestos("No se vieron comprometidas las contraseñas ni hubo robo de tarjetas de crédito."), [])
+        self.assertEqual(ex.expuestos("Estafaban con tarjetas de crédito."), [])
+        self.assertEqual(ex.riesgo(["correo", "tarjeta"]), "Muy alto")
+        self.assertIsNone(ex.riesgo([]))
+
+    def test_tipo_de_una_nota_cargada_a_mano(self):
+        self.assertEqual(ex.tipo_probable("Billetera Demo: filtran datos tras un hackeo"), "hackeo")
+        self.assertIsNone(ex.tipo_probable("Comunicado de Billetera Demo"))
+
+    def test_no_lee_direcciones_internas(self):
+        for u in ("http://127.0.0.1:9765/api/eventos", "http://192.168.0.1/", "file:///etc/passwd"):
+            self.assertFalse(expediente._publica(u), u)
 
 
 if __name__ == "__main__":

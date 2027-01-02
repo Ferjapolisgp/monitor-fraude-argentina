@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "monitor-fraude": { "command": "python", "args": ["mcp_admin.py"] }
+  }
+}

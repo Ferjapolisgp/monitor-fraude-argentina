@@ -29,6 +29,7 @@ Corre en tu computadora, sin IA ni servicios pagos. Diez notas sobre la misma ca
 | Sección | Contenido |
 |---|---|
 | **Eventos** | Total en dólares, calendario por días o semanas y ficha de cada caso para confirmar, corregir el monto, unir o separar notas |
+| **Expediente** | Juntar las noticias de un caso (por enlace, a mano o sumando casos ya cargados), datos clave, datos expuestos, desmentidas e historial de cambios |
 | **Análisis** | Series de tiempo, movimientos, etapa judicial, modalidad, provincia, seguimiento de hackeos y cruce con sanciones de la UIF, alertas de la CNV y el registro de PSP del BCRA |
 | **Documentos y registros** | Sanciones de la UIF, jurisprudencia de SAIJ, alertas de la CNV y PSP inscriptos en el BCRA |
 | **Fuentes** | Estado de la última lectura, notas descartadas y alta manual de enlaces |
@@ -105,6 +106,18 @@ docker compose start
 > [!WARNING]
 > El portal no tiene usuarios ni contraseña. Por eso `compose.yaml` lo publica solo en `127.0.0.1`. No lo expongas a internet ni a una red compartida.
 
+## Conectar Claude (MCP)
+
+`mcp_admin.py` permite que Claude consulte, resuma y arme expedientes. Con el portal abierto:
+
+```sh
+claude mcp add monitor-fraude -- python RUTA/DEL/PROYECTO/mcp_admin.py
+```
+
+Claude Code abierto en esta carpeta ya lo encuentra por `.mcp.json` y pide aprobarlo. El comando de arriba sirve para usarlo desde otra.
+
+Es de administración: puede cambiar casos. Todo cambio queda en el historial como hecho «por Claude (MCP)».
+
 ## Configuración
 
 | Variable | Para qué | Valor inicial |
@@ -126,6 +139,9 @@ docker compose start
 | Registro de PSP y alertas de la CNV | Compara nombres con las listas de hoy, no con las de la fecha del caso. Las marcas que son palabras comunes («COIN», «Lista») solo coinciden por su razón social. No se cruzan personas ni órdenes de cese levantadas, y no se guardan DNI. Que una entidad no aparezca no prueba que opere sin permiso. |
 | Análisis | Etapa, modalidad y provincia se leen del título y la bajada. Antes del primer uso solo hay historia de las fuentes que la publican (ver «Fuentes»). |
 | Respaldo | «Fuente oficial» (sitio .gob.ar o .gov.ar), «Corroborada» (dos medios o más) o «Una sola fuente». Dos medios pueden repetir el mismo cable. |
+| Desmentidas | Se marca si el título o la bajada informan que algo se desmiente o se niega. No dice quién: hay que leer la nota. Se puede fijar a mano. |
+| Datos expuestos | En los hackeos, las categorías nombradas junto a una filtración o robo. El riesgo sale de la más sensible: salud o tarjeta, muy alto; DNI, CUIT, CBU o claves, alto; domicilio o teléfono, medio; correo, bajo. Sin categorías queda sin determinar. |
+| Unir casos | Conserva notas propias, monto manual y datos clave, y se puede deshacer desde el historial. |
 | Hackeos | Solo si afectan a bancos, billeteras o pagos. La ficha muestra otros casos con la misma entidad, como pista y no como prueba. |
 
 Las reglas están en `extraer.py` (palabras, roles de montos, entidades) y `recolector.py` (fuentes, agrupación).
@@ -143,6 +159,8 @@ De cada nota se guarda título, bajada, enlace, nombres propios y frases cortas 
 
 ```text
 ├── app.py             servidor local y API
+├── expediente.py      expediente, historial y unión de casos
+├── mcp_admin.py       MCP para conectar Claude
 ├── recolector.py      fuentes, lectura de notas y agrupación en casos
 ├── extraer.py         reglas de relevancia, montos, entidades, etapa y modalidad
 ├── base.py            base SQLite, conversión a dólares e importación

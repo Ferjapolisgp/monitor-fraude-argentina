@@ -11,6 +11,7 @@
   <h1><img src="/icono.svg" alt="" width="32" height="32">Monitor de fraude y lavado</h1>
   <nav role="tablist" aria-label="Secciones">
     <button role="tab" data-vista="eventos" aria-selected="true">Eventos</button>
+    <button role="tab" data-vista="expediente" aria-selected="false">Expediente</button>
     <button role="tab" data-vista="analisis" aria-selected="false">Análisis</button>
     <button role="tab" data-vista="judicial" aria-selected="false">Documentos y registros</button>
     <button role="tab" data-vista="fuentes" aria-selected="false">Fuentes</button>
@@ -43,6 +44,7 @@
     <div class="col-lista"><div class="lista-cab"><h2 id="lista-titulo"></h2><button id="ver-todo" hidden>Ver todo el período</button></div><ul id="lista" tabindex="0" aria-labelledby="lista-titulo"></ul></div>
   </div>
 </section>
+<section id="v-expediente" hidden></section>
 <section id="v-analisis" hidden>
   <div id="a-lecturas"></div>
   <div class="a-control">
@@ -72,4 +74,5 @@
 <div id="globo" role="status" hidden></div>
 <script src="/portal.js"></script>
 <script src="/analitica.js"></script>
+<script src="/expediente.js"></script>
 </body></html>

@@ -59,6 +59,7 @@ function resumen(l) {
     h("div", {}, h("h2", {}, "Por tipo de caso"),
       h("div", {class: "barras"}, tipos.flatMap(x => { const b = h("div", {class: "b", title: `${TIPOS[x.t]}: ${usd(x.v)} en ${plural(x.n, "caso", "casos")}`}); b.style.width = 100 * x.v / max + "%";
         return [h("span", {}, TIPOS[x.t]), h("div", {}, x.v ? b : null), h("span", {class: "n"}, (x.v ? usd(x.v) : "Sin monto") + " · " + plural(x.n, "caso", "casos"))]; })),
+      h("p", {class: "suave"}, `Son los casos que detectó el portal${cobertura ? ", que recolecta desde el " + fecha(cobertura) : ""}: no son todos los que hubo.`),
       h("p", {class: "suave"}, "Cada caso suma una sola vez. No se suman multas, embargos ni dinero secuestrado. Los pesos se convierten al tipo de cambio oficial del BCRA del día de la primera noticia.")));
 }
 
@@ -124,6 +125,8 @@ function lista(periodo, todos) {
   $("#ver-todo").hidden = !sel;
   $("#lista").replaceChildren(...(x.length ? x.map(e => h("li", {}, h("button", {onclick: () => abrir(e.id)},
     h("span", {class: "tit"}, e.titulo, e.sobreseido ? h("span", {class: "marca"}, "Con sobreseimiento") : null,
+      e.desmentida ? h("span", {class: "marca"}, rotuloDesmentida(e.desmentida)) : null,
+      e.riesgo ? h("span", {class: "marca neutra"}, "Riesgo " + e.riesgo.toLowerCase()) : null,
       e.uif.some(u => u.nivel === "exacta" && u.directa) ? h("span", {class: "marca neutra"}, "Nombra a sancionada por UIF") : null,
       e.registros.some(u => u.tipo === "cnv" && u.nivel === "exacta" && u.directa) ? h("span", {class: "marca"}, "Nombra a alertada por CNV") : null),
     h("span", {class: "val"}, e.monto ? [plata(e.monto, e.moneda), e.moneda !== "USD" && e.monto_usd ? h("small", {}, usd(e.monto_usd)) : null] : h("small", {}, "Sin monto")),
@@ -137,6 +140,7 @@ let clave = "";
 function pintar() {
   const p = filtrados(), t = filtrados(true), k = JSON.stringify([sel, ...["pais", "periodo", "vinculo", "tipo", "texto"].map(i => $("#f-" + i).value)]);
   resumen(p); calendario(t); lista(p, t);
+  anotarRuta();
   if (k !== clave) $("#lista").scrollTop = 0;
   clave = k;
   avisos();
@@ -181,7 +185,7 @@ function plazo(k) {
 }
 
 async function abrir(id) {
-  try { ficha(await api("eventos/" + id)); if (!$("#ficha").open) $("#ficha").showModal(); $("#ficha").scrollTop = 0; } catch (e) { $("#estado").textContent = e.message; }
+  try { ficha(await api("eventos/" + id)); if (!$("#ficha").open) $("#ficha").showModal(); $("#ficha").scrollTop = 0; anotarRuta(); } catch (e) { $("#estado").textContent = e.message; }
 }
 async function cambiar(id, b) {
   try { ficha(await api("eventos/" + id, b)); [ev, seg] = await Promise.all([api("eventos"), api("seguimiento")]); pintar(); }
@@ -189,6 +193,7 @@ async function cambiar(id, b) {
 }
 
 function ficha(e) {
+  $("#ficha").dataset.caso = e.id;
   const mo = h("input", {type: "text", inputmode: "decimal", placeholder: "Ej.: 95.897.886", "aria-label": "Monto"}),
     mm = h("select", {"aria-label": "Moneda"}, ["ARS", "USD", "EUR"].map(x => h("option", {}, x))), nota = h("textarea", {"aria-label": "Notas propias"});
   nota.value = e.nota || ""; mm.value = e.moneda || "ARS"; if (e.monto) mo.value = nf(e.monto, 2);
@@ -199,6 +204,9 @@ function ficha(e) {
     h("div", {class: "f-cab"}, h("h2", {id: "ficha-titulo"}, e.titulo), h("button", {onclick: () => $("#ficha").close(), "aria-label": "Cerrar"}, "✕")),
     h("p", {class: "suave"}, `${fecha(e.fecha)} · ${TIPOS[e.tipo]} · ${RESP[e.respaldo]}${e.respaldo === "corroborada" ? ` por ${e.medios} medios` : ""}`),
     e.sobreseido ? h("p", {class: "aviso-s"}, h("span", {class: "marca"}, "Con sobreseimiento"), ` Informado el ${fecha(e.sobreseido.fecha)} por ${e.sobreseido.medio}: `, enlace(e.sobreseido.url, e.sobreseido.titulo), ". Puede alcanzar solo a algunos imputados. El monto sigue sumando en el total.") : null,
+    h("div", {class: "botones"}, h("button", {class: "primario", onclick: () => abrirExpediente(e.id)}, "Abrir expediente"),
+      h("button", {onclick: x => copiarEnlace(x.target, "caso=" + e.id)}, "Copiar enlace")),
+    e.desmentida ? h("p", {class: "aviso-s"}, h("span", {class: "marca"}, rotuloDesmentida(e.desmentida)), textoDesmentida(e.desmentida)) : null,
     h("p", {}, e.resumen || ""),
     h("div", {class: "monto"}, e.monto ? plata(e.monto, e.moneda) : "Sin monto informado"),
     e.monto ? h("p", {class: "suave"}, e.moneda !== "USD" ? (e.monto_usd ? `${usd(e.monto_usd)} al dólar oficial de $ ${nf(e.cotizacion || 0, 2)} · ` : "Sin cotización para convertir · ") : "", origen) : null,
@@ -249,7 +257,9 @@ async function vigilar() {
 }
 
 async function cargar() {
-  [ev, seg] = await Promise.all([api("eventos"), api("seguimiento")]);
+  let f;
+  [ev, seg, f] = await Promise.all([api("eventos"), api("seguimiento"), api("fuentes")]);
+  cobertura = f.desde || cobertura;
   const anios = [...new Set(ev.flatMap(e => [e.fecha, ...e.seguimientos]).map(f => f.slice(0, 4)))].sort().reverse(), p = $("#f-periodo"), v = p.value;
   p.replaceChildren(h("option", {value: "12m"}, "Últimos 12 meses"), ...anios.map(a => h("option", {}, a)), h("option", {value: "todo"}, "Todo"));
   p.value = v || "12m";
@@ -280,5 +290,6 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = async () => {
   if (b.dataset.vista === "analisis") analizar();
   if (b.dataset.vista === "judicial") { jud = jud || await api("judicial"); judicial(); }
   if (b.dataset.vista === "fuentes") fuentes();
+  if (b.dataset.vista === "expediente") expediente();
+  anotarRuta();
 });
-cargar().then(vigilar).catch(e => { $("#estado").textContent = e.message; });

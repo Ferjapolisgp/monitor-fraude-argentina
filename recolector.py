@@ -369,8 +369,11 @@ def mismo_caso(d, o, raras=frozenset()):
     return 0
 
 
-def guardar(c, d):
-    """Guarda un documento. Devuelve 'nuevo', 'novedad' o None si ya existía."""
+def guardar(c, d, caso=None):
+    """Guarda un documento. Devuelve 'nuevo', 'novedad' o None si ya existía.
+
+    caso: None lo agrupa solo, 0 abre un caso nuevo y un número lo suma a ese caso.
+    """
     if c.execute("SELECT 1 FROM documentos WHERE url=?", (d["url"],)).fetchone():
         return None
     d["nom_titulo"], d["nom_texto"] = map(sorted, ex.nombres(d["titulo"], d["titulo"] + ". " + d["resumen"] + "\n" + d["texto"]))
@@ -390,6 +393,8 @@ def guardar(c, d):
     # la nota tiene que parecerse a un tercio del caso, no a una sola de sus notas: evita encadenar causas
     validos = [(max(ps), e) for e, ps in por_evento.items() if max(ps) >= 3 or (max(ps) > 0 and sum(p > 0 for p in ps) * 3 >= len(ps))]
     eid = max(validos, key=lambda x: (x[0], -x[1]))[1] if validos else None
+    if caso is not None:
+        eid = caso or None
     estado = "novedad" if eid else "nuevo"
     if not eid:
         eid = c.execute("INSERT INTO eventos(titulo, fecha, ultima) VALUES(?,?,?)", (d["titulo"], d["fecha"], d["fecha"])).lastrowid
@@ -399,6 +404,7 @@ def guardar(c, d):
                      json.dumps(d["inst"], ensure_ascii=False),
                      json.dumps(d["nom_titulo"]), json.dumps(d["nom_texto"]),
                      json.dumps(cruce_uif.propios(d["texto"]), ensure_ascii=False) if d["texto"] else None)).lastrowid
+    c.execute("UPDATE documentos SET expuestos=? WHERE id=?", (json.dumps(ex.expuestos("\n".join((d["titulo"], d["resumen"], d["texto"])))), did))
     vistos = set()
     for nivel, m in lista:
         k = (m["valor"], m["moneda"], m["rol"])

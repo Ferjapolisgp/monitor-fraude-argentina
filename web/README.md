@@ -4,9 +4,10 @@ HTML, CSS y JavaScript sin librerías ni compilación. Los sirve `app.py`: despu
 
 | Archivo | Función |
 |---|---|
-| `index.html` | Estructura de las cuatro secciones |
+| `index.html` | Estructura de las cinco secciones |
 | `portal.js` | Eventos, calendario, ficha, documentos y registros, y fuentes |
 | `analitica.js` | Vista Análisis y sus gráficos SVG |
+| `expediente.js` | Vista Expediente, enlaces directos y arranque |
 | `portal.css` | Estilos. Los colores son variables en `:root`, con tema claro y oscuro |
 | `icono.svg` | Ícono completo: encabezado y tamaños grandes |
 | `icono-chico.svg` | Ícono simplificado: pestaña del navegador |

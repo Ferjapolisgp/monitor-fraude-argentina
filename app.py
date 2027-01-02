@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 
 import base
 import cruce_uif
+import expediente
 import extraer as ex
 import recolector
 import registros
@@ -29,7 +30,7 @@ class Falla(Exception):
 
 def eventos(c):
     docs = {}
-    for d in c.execute("SELECT id, evento_id, fecha, medio, oficial, titulo, resumen, url, instituciones FROM documentos ORDER BY fecha, id"):
+    for d in c.execute("SELECT id, evento_id, fecha, medio, oficial, titulo, resumen, url, instituciones, expuestos FROM documentos ORDER BY fecha, id"):
         docs.setdefault(d["evento_id"], []).append(d)
     out, uif, regs = [], cruce_uif.cruzar(c), registros.cruzar(c)
     for e in c.execute("SELECT * FROM eventos ORDER BY fecha DESC, id DESC"):
@@ -45,7 +46,7 @@ def eventos(c):
         etapas = [ex.etapa(d["titulo"]) or ex.etapa(d["resumen"] or "") for d in ds]
         etapa = "Sobreseimiento" if sobreseido else max((s for s in etapas if s and s != "Sobreseimiento"), key=ex.ETAPAS.index, default=None)
         titulos, bajadas = " . ".join(d["titulo"] for d in ds), " . ".join(d["resumen"] or "" for d in ds)
-        x = dict(e, uif=uif.get(e["id"], []), registros=regs.get(e["id"], []), sin_registro=registros.sin_coincidencia(sorted(visibles), regs.get(e["id"], [])),
+        x = dict(e, **expediente.derivados(e, ds), uif=uif.get(e["id"], []), registros=regs.get(e["id"], []), sin_registro=registros.sin_coincidencia(sorted(visibles), regs.get(e["id"], [])),
                  sobreseido=sobreseido, etapa=etapa, modalidades=ex.modalidades(titulos + " . " + bajadas),
                  provincias=ex.provincias(titulos) or ex.provincias(bajadas) or
                  sorted({p for d in ds for k, p in (("mpfcordoba.", "Córdoba"), ("mpa.santafe.", "Santa Fe")) if k in d["url"]}),
@@ -68,48 +69,18 @@ def detalle(c, eid):
     mias = set(e["instituciones"])
     e["relacionados"] = [dict(id=o["id"], titulo=o["titulo"], fecha=o["fecha"], tipo=o["tipo"], comparten=sorted(mias & set(o["instituciones"])))
                          for o in eventos(c) if o["id"] != eid and o["estado"] != "descartado" and mias & set(o["instituciones"])][:8]
+    e.update(expediente.ficha(c, e))
     return e
 
 
-def cambiar(c, eid, b):
+def cambiar(c, eid, b, actor="portal"):
     e = c.execute("SELECT * FROM eventos WHERE id=?", (eid,)).fetchone()
     if not e:
         raise Falla("El evento no existe")
-    a = b.get("accion")
-    if a == "estado" and b.get("valor") in ("pendiente", "confirmado", "descartado"):
-        c.execute("UPDATE eventos SET estado=?, novedad=0 WHERE id=?", (b["valor"], eid))
-    elif a == "monto":
-        if b.get("automatico"):
-            c.execute("UPDATE eventos SET monto_origen=NULL WHERE id=?", (eid,))
-        else:
-            v, m = b.get("monto"), b.get("moneda")
-            if v is not None and (not isinstance(v, (int, float)) or isinstance(v, bool) or not 0 <= v < 1e15):
-                raise Falla("Monto inválido")
-            if m not in ("ARS", "USD", "EUR"):
-                raise Falla("Moneda inválida")
-            c.execute("UPDATE eventos SET monto=?, moneda=?, monto_origen='manual', frase=? WHERE id=?",
-                      (v, m if v is not None else None, str(b.get("frase") or "")[:300], eid))
-        base.recalcular(c, eid)
-    elif a == "nota":
-        c.execute("UPDATE eventos SET nota=? WHERE id=?", (str(b.get("valor") or "")[:4000], eid))
-    elif a == "unir":
-        otro = b.get("con")
-        if otro == eid or not c.execute("SELECT 1 FROM eventos WHERE id=?", (otro,)).fetchone():
-            raise Falla("Elegí otro evento existente")
-        c.execute("UPDATE documentos SET evento_id=? WHERE evento_id=?", (eid, otro))
-        c.execute("DELETE FROM eventos WHERE id=?", (otro,))
-        base.recalcular(c, eid)
-    elif a == "separar":
-        d = c.execute("SELECT * FROM documentos WHERE id=? AND evento_id=?", (b.get("documento"), eid)).fetchone()
-        n = c.execute("SELECT count(*) FROM documentos WHERE evento_id=?", (eid,)).fetchone()[0]
-        if not d or n < 2:
-            raise Falla("No se puede separar esa nota")
-        nuevo = c.execute("INSERT INTO eventos(titulo,fecha,ultima) VALUES(?,?,?)", (d["titulo"], d["fecha"], d["fecha"])).lastrowid
-        c.execute("UPDATE documentos SET evento_id=? WHERE id=?", (nuevo, d["id"]))
-        base.recalcular(c, nuevo)
-        base.recalcular(c, eid)
-    else:
-        raise Falla("Acción desconocida")
+    try:
+        expediente.cambiar(c, e, b, actor)
+    except ValueError as x:
+        raise Falla(str(x))
     c.commit()
     return detalle(c, eid)
 
@@ -143,6 +114,9 @@ class Pedido(BaseHTTPRequestHandler):
         o = self.headers.get("Origin")
         return self.headers.get("Host") in validos and (not o or urlsplit(o).netloc in validos)
 
+    def actor(self):
+        return "mcp" if self.headers.get("X-Actor") == "mcp" else "portal"
+
     def atender(self, f):
         if not self.local():
             return self.responder(dict(error="No permitido"), 403)
@@ -172,7 +146,7 @@ class Pedido(BaseHTTPRequestHandler):
             return self.atender(fuentes)
         if not self.local():
             return self.responder(dict(error="No permitido"), 403)
-        f = {"/": "index.html", "/portal.js": "portal.js", "/portal.css": "portal.css", "/analitica.js": "analitica.js",
+        f = {"/": "index.html", "/portal.js": "portal.js", "/portal.css": "portal.css", "/analitica.js": "analitica.js", "/expediente.js": "expediente.js",
              "/icono.svg": "icono.svg", "/icono-chico.svg": "icono-chico.svg", "/favicon.ico": "icono.ico"}.get(p)
         if not f:
             return self.responder(dict(error="No existe"), 404)
@@ -188,7 +162,14 @@ class Pedido(BaseHTTPRequestHandler):
             return self.responder(dict(error="Pedido inválido"), 400)
         p = urlsplit(self.path).path
         if m := re.fullmatch(r"/api/eventos/(\d+)", p):
-            return self.atender(lambda c: cambiar(c, int(m[1]), b))
+            return self.atender(lambda c: cambiar(c, int(m[1]), b, self.actor()))
+        if p == "/api/expediente":
+            def x(c):
+                try:
+                    return expediente.agregar(c, b, self.actor())
+                except ValueError as err:
+                    raise Falla(str(err))
+            return self.atender(x)
         if p == "/api/recolectar":
             def f(c):
                 threading.Thread(target=recolector.recolectar, daemon=True).start()

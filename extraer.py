@@ -27,6 +27,11 @@ EXTRANJERO = r"\b(mexico|mexican[oa]s?|colombia|colombian[oa]s?|chile|chilen[oa]
 ARGENTINO = r"\b(argentin[oa]s?|buenos aires|caba|bonaerense|cordoba|rosario|santa fe|mendoza|tucuman|salta|jujuy|misiones|posadas|corrientes|chaco|resistencia|formosa|entre rios|parana|neuquen|rio negro|chubut|santa cruz|tierra del fuego|la pampa|san luis|san juan|la rioja|catamarca|santiago del estero|la plata|mar del plata|bahia blanca|quilmes|lomas de zamora|bcra|afip|arca|procelac|uif|comodoro py|mercado pago|banco nacion|ufeci|afa)\b"
 
 
+def tipo_probable(titulo, texto=""):
+    """El tipo según las palabras, aunque la nota no pase el filtro: para lo que se carga a mano."""
+    return next((n for t in (plano(titulo), plano(texto)) for n, r in TIPOS if re.search(r, t)), None)
+
+
 def clasificar(titulo, resumen, texto="", dominio="", oficial=False):
     """Devuelve (tipo, vinculo, motivo_descarte)."""
     t, tr = plano(titulo), plano(titulo + ". " + resumen)
@@ -80,6 +85,48 @@ def sobreseimiento(texto):
     if re.search(r"\b(?:rechaz|deneg|neg[oa]|apel|pidi|pide|solicit|reclam|no (?:fue|fueron|seran?))\w*" + _ANTES, p):
         return None
     return True if re.search(_SOBRESEE, p) else None
+
+
+# ---------- desmentida ----------
+_DESMIENTE = r"desmint\w+|desmient\w+|\b(?:neg[oó]|niega\w*|negaron|descart[aoó]\w*) (?:haber sido|haber sufrido|(?:un |el |la |los |las )?(?:hackeo|ciberataque|filtracion|robo de datos|estafa|fraude|vinculo|irregularidades))"
+
+
+def desmentida(texto):
+    """True si la nota informa que alguien desmiente o niega el hecho. No dice quién: hay que leerla."""
+    p = plano(texto)
+    if re.search(r"\b(?:no|sin) (?:\w+ )?(?:desmint|desmient)", p):
+        return False
+    return bool(re.search(_DESMIENTE, p))
+
+
+# ---------- datos expuestos ----------
+EXPUESTOS = {   # clave: (etiqueta, riesgo, palabras)
+    "salud": ("Datos de salud", 4, r"historias? clinicas?|datos (de salud|medicos|sanitarios)"),
+    "tarjeta": ("Tarjeta de pago", 4, r"(datos|numeros?) de (las )?tarjetas?|tarjetas? de (credito|debito)|\bcvv\b"),
+    "clave": ("Contraseñas o claves", 3, r"contrasenas?|credenciales|claves? (de acceso|bancarias?|personales)|\btoken(s)? de acceso"),
+    "cbu": ("CBU, CVU o alias", 3, r"\bcbu\b|\bcvu\b|alias (de|bancari)"),
+    "documento": ("DNI, CUIT o CUIL", 3, r"\bdni\b(?! digital)|\bcui[tl]\b|documentos? de identidad"),
+    "domicilio": ("Domicilio", 2, r"domicilios?\b|direcciones (postales|particulares)"),
+    "telefono": ("Teléfono", 2, r"(numeros? de )?telefonos?\b|numeros? de celular"),
+    "correo": ("Correo electrónico", 1, r"correos? electronicos?|e-?mails?\b|direcciones de correo"),
+}
+RIESGOS = {4: "Muy alto", 3: "Alto", 2: "Medio", 1: "Bajo"}
+_FUGA = r"filtr|expus|expuest|exposicion|vulner|accedi|accedieron|obtuv|obtenid|sustraj|sustraid|robaron|robo de|comprometi|brecha|publicaron|a la venta|vendian|venden"
+_NEGADO = r"\bno (se )?(\w+ )?(vieron|fueron|filtr|comprometi|expus|accedi|hubo)|sin (comprometer|exponer|acceso)|a salvo"
+
+
+def expuestos(texto):
+    """Categorías de datos que una oración presenta como filtradas o robadas."""
+    out = set()
+    for oracion in re.split(r"(?<=[.;])\s+|\n", plano(texto)):
+        if re.search(_FUGA, oracion) and not re.search(_NEGADO, oracion):
+            out |= {k for k, (_, _, r) in EXPUESTOS.items() if re.search(r, oracion)}
+    return [k for k in EXPUESTOS if k in out]
+
+
+def riesgo(claves):
+    """None = sin determinar (no es lo mismo que bajo)."""
+    return RIESGOS.get(max((EXPUESTOS[k][1] for k in claves if k in EXPUESTOS), default=0))
 
 
 # ---------- etapa judicial, modalidad y lugar (para el análisis) ----------
