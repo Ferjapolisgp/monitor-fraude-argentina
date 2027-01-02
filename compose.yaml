@@ -2,6 +2,13 @@ name: monitor-fraude
 
 services:
   portal:
+    labels:   # Lateral Dock: palo.group es el nombre de la tarjeta; palo.role, el del componente
+      palo.dock: "true"
+      palo.group: "Monitor Fraude"
+      palo.role: "Web"
+      palo.icon: "globe"
+      palo.color: "#a3e635"
+      palo.group_icon: "chart"
     build: .
     image: monitor-fraude-argentina
     restart: unless-stopped
@@ -20,6 +27,8 @@ services:
   # Casos ficticios, sin leer noticias:  docker compose --profile demo up demo
   demo:
     profiles: [demo]
+    labels:
+      palo.dock: "false"   # prueba pasajera: no va al dock
     build: .
     image: monitor-fraude-argentina
     command: ["python", "demo.py", "--sin-navegador"]
